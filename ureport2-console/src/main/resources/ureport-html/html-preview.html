@@ -122,6 +122,141 @@ $(document).ready(function(){
 	function doSearch(){
 		submitSearchForm("${file}","${customParameters}");
 	}
+	
+	// Fix: replace page-navigation with AJAX and update dropdown links to preserve search params
+	(function(){
+		var _origBuildPaging = window.buildPaging;
+		
+		window._navigateToPage = function(pageIndex){
+			if(pageIndex<1) return;
+			window._currentPageIndex=pageIndex;
+			var parameters=window.buildLocationSearchParameters('_i');
+			var url=window._server+'/preview/loadData'+parameters+'&_i='+pageIndex;
+			$.ajax({
+				url:url,
+				type:'GET',
+				success:function(report){
+					$('#_ureport_table').empty().append(report.content);
+					_buildChartDatas(report.chartDatas);
+					var totalPage=report.totalPageWithCol || report.totalPage;
+					window._totalPage=totalPage;
+					$('#totalPageLabel').html(totalPage);
+					var pageSelector=$('#pageSelector');
+					if(pageSelector.length>0){
+						pageSelector.empty();
+						for(var i=1;i<=totalPage;i++){
+							pageSelector.append('<option>'+i+'</option>');
+						}
+					}
+					buildPaging(pageIndex,totalPage);
+					_updateDropdownLinks();
+				},
+				error:function(response){
+					alert(response&&response.responseText?'服务端错误：'+response.responseText:'加载页面数据失败！');
+				}
+			});
+		};
+		
+		window._updateDropdownLinks = function(){
+			var searchParams=window.buildLocationSearchParameters(null);
+			$('.dropdown-menu a').each(function(){
+				var href=$(this).attr('orig-href');
+				if(!href){
+					href=$(this).attr('href');
+					$(this).attr('orig-href',href);
+				}
+				var qi=href.indexOf('?');
+				var base=qi>-1?href.substring(0,qi):href;
+				var origParams='';
+				if(qi>-1){
+					var pairs=href.substring(qi+1).split('&');
+					for(var j=0;j<pairs.length;j++){
+						if(pairs[j].indexOf('_u=')===0 || pairs[j].indexOf('_t=')===0){
+							origParams+=(origParams?'&':'')+pairs[j];
+						}
+					}
+				}
+				var newHref=base+'?'+origParams;
+				if(searchParams && searchParams.length>1){
+					var searchStr=searchParams.substring(1);
+					if(searchStr){
+						newHref+=(origParams?'&':'')+searchStr;
+					}
+				}
+				$(this).attr('href',newHref);
+			});
+		};
+		
+		// Override buildPaging to use AJAX instead of window.open
+		window.buildPaging = function(pageIndex,totalPage){
+			if(totalPage===0 || !pageIndex) return;
+			if(!window._currentPageIndex) window._currentPageIndex=pageIndex;
+			pageIndex=window._currentPageIndex;
+			if(!window._totalPage) window._totalPage=totalPage;
+			
+			var pageSelector=$('#pageSelector');
+			pageSelector.off('change').change(function(){
+				_navigateToPage(parseInt($(this).val()));
+			});
+			pageSelector.val(pageIndex);
+			
+			var pagingContainer=$('#pageLinkContainer');
+			pagingContainer.empty();
+			if(pageIndex>1){
+				var prevBtn=$('<button type="button" class="btn btn-link btn-sm">上一页</button>');
+				pagingContainer.append(prevBtn);
+				prevBtn.click(function(){ _navigateToPage(pageIndex-1); });
+			}
+			if(pageIndex<totalPage){
+				var nextBtn=$('<button type="button" class="btn btn-link btn-sm">下一页</button>');
+				pagingContainer.append(nextBtn);
+				nextBtn.click(function(){ _navigateToPage(pageIndex+1); });
+			}
+		};
+		
+		// Override submitSearchForm to also update dropdown links
+		var _origSubmitSearchForm = window.submitSearchForm;
+		window.submitSearchForm = function(file,customParameters){
+			window.searchFormParameters={};
+			for(var i=0;i<window.formElements.length;i++){
+				var json=window.formElements[i].call(this);
+				for(var key in json){
+					var value=json[key];
+					value=encodeURI(value);
+					value=encodeURI(value);
+					window.searchFormParameters[key]=value;
+				}
+			}
+			var parameters=window.buildLocationSearchParameters('_i');
+			var url=window._server+'/preview/loadData'+parameters;
+			var pageSelector=$('#pageSelector');
+			if(pageSelector.length>0) url+='&_i=1';
+			$.ajax({
+				url:url,
+				type:'POST',
+				success:function(report){
+					window._currentPageIndex=1;
+					$('#_ureport_table').empty().append(report.content);
+					_buildChartDatas(report.chartDatas);
+					var totalPage=report.totalPage;
+					window._totalPage=totalPage;
+					if(pageSelector.length>0){
+						pageSelector.empty();
+						for(var i=1;i<=totalPage;i++) pageSelector.append('<option>'+i+'</option>');
+						pageSelector.val(report.pageIndex||1);
+						$('#totalPageLabel').html(totalPage);
+						buildPaging(report.pageIndex||1,totalPage);
+					}
+					_updateDropdownLinks();
+				},
+				error:function(response){
+					alert(response&&response.responseText?'服务端错误：'+response.responseText:'查询操作失败！');
+				}
+			});
+		};
+		
+		_updateDropdownLinks();
+	})();
 });
 </script>
 </body>

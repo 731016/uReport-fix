@@ -185,6 +185,73 @@ function buildPrintStyle(paper){
     return style;
 };
 
+function _navigateToPage(pageIndex){
+    if(pageIndex<1) return;
+    window._currentPageIndex=pageIndex;
+    const parameters=window.buildLocationSearchParameters('_i');
+    let url=window._server+`/preview/loadData${parameters}&_i=${pageIndex}`;
+    $.ajax({
+        url,
+        type:'GET',
+        success:function(report){
+            const tableContainer=$(`#_ureport_table`);
+            tableContainer.empty();
+            tableContainer.append(report.content);
+            _buildChartDatas(report.chartDatas);
+            const totalPage=report.totalPageWithCol || report.totalPage;
+            window._totalPage=totalPage;
+            $('#totalPageLabel').html(totalPage);
+            const pageSelector=$('#pageSelector');
+            if(pageSelector.length>0){
+                pageSelector.empty();
+                for(let i=1;i<=totalPage;i++){
+                    pageSelector.append(`<option>${i}</option>`);
+                }
+            }
+            buildPaging(pageIndex,totalPage);
+            _updateDropdownLinks();
+        },
+        error:function(response){
+            if(response && response.responseText){
+                alert("服务端错误："+response.responseText+"");
+            }else{
+                alert('加载页面数据失败！');
+            }
+        }
+    });
+}
+
+function _updateDropdownLinks(){
+    const searchParams=window.buildLocationSearchParameters(null);
+    $('.dropdown-menu a').each(function(){
+        let href=$(this).attr('orig-href');
+        if(!href){
+            href=$(this).attr('href');
+            $(this).attr('orig-href',href);
+        }
+        const questionIndex=href.indexOf('?');
+        const base=questionIndex>-1?href.substring(0,questionIndex):href;
+        let origParams='';
+        if(questionIndex>-1){
+            const paramStr=href.substring(questionIndex+1);
+            const pairs=paramStr.split('&');
+            for(let p of pairs){
+                if(p.startsWith('_u=') || p.startsWith('_t=')){
+                    origParams+=(origParams?'&':'')+p;
+                }
+            }
+        }
+        let newHref=base+'?'+origParams;
+        if(searchParams && searchParams.length>1){
+            const searchStr=searchParams.substring(1);
+            if(searchStr){
+                newHref+=(origParams?'&':'')+searchStr;
+            }
+        }
+        $(this).attr('href',newHref);
+    });
+}
+
 window.buildPaging=function(pageIndex,totalPage){
     if(totalPage===0){
         return;
@@ -201,32 +268,25 @@ window.buildPaging=function(pageIndex,totalPage){
     }
 
     const pageSelector=$('#pageSelector');
-    pageSelector.change(function(){
-        const parameters=window.buildLocationSearchParameters('_i');
-        let url=window._server+`/preview${parameters}&_i=${$(this).val()}`;
-        window.open(url,'_self');
+    pageSelector.off('change').change(function(){
+        _navigateToPage(parseInt($(this).val()));
     });
     pageSelector.val(pageIndex);
-    if(totalPage===1){
-        return;
-    }
-    const parameters=window.buildLocationSearchParameters('_i');
+
     const pagingContainer=$('#pageLinkContainer');
     pagingContainer.empty();
     if(pageIndex>1){
-        let url=window._server+`/preview${parameters}&_i=${pageIndex-1}`;
         const prevPage=$(`<button type="button" class="btn btn-link btn-sm">上一页</button>`);
         pagingContainer.append(prevPage);
         prevPage.click(function(){
-            window.open(url,'_self');
+            _navigateToPage(pageIndex-1);
         });
     }
     if(pageIndex<totalPage){
-        let url=window._server+`/preview${parameters}&_i=${pageIndex+1}`;
         const nextPage=$(`<button type="button" class="btn btn-link btn-sm">下一页</button>`);
         pagingContainer.append(nextPage);
         nextPage.click(function(){
-            window.open(url,'_self');
+            _navigateToPage(pageIndex+1);
         });
     }
 };
@@ -372,6 +432,7 @@ window.submitSearchForm=function(file,customParameters){
                 $('#totalPageLabel').html(totalPage);
                 buildPaging(pageIndex,totalPage);
             }
+            _updateDropdownLinks();
         },
         error:function(response){
             if(response && response.responseText){
